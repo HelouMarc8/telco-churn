@@ -194,3 +194,6 @@ mlflow.db
 mlflow.db-*
 mlartifacts/
 mlruns/
+
+# TP06 serving bundle (rebuild with: uv run python -m telco_churn.export_serving)
+/artifacts/

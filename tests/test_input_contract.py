@@ -9,13 +9,6 @@ from telco_churn.prediction import predict
 THRESHOLD = 0.5
 
 
-def test_missing_required_feature_is_rejected(fitted_pipeline, sample_features):
-    broken = sample_features.drop(columns=["Contract"])
-
-    with pytest.raises(ValueError, match=r"Missing required feature columns: \['Contract'\]"):
-        predict(fitted_pipeline, broken, THRESHOLD)
-
-
 @pytest.mark.parametrize("dropped", numeric_features + categorical_features)
 def test_each_required_feature_is_named_when_missing(fitted_pipeline, sample_features, dropped):
     broken = sample_features.drop(columns=[dropped])

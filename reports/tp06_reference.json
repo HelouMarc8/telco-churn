@@ -1,0 +1,14 @@
+{
+  "request": "examples/customer.json",
+  "model_uri": "models:/telco-churn/1",
+  "model_version": "1",
+  "pipeline_sha256": "dfd3314043685dc67cbd647028c3cc1a71c76a146bc41d57cf792679a6eef7e3",
+  "classes": [
+    0,
+    1
+  ],
+  "positive_class_index": 1,
+  "churn_probability": 0.6526876524799367,
+  "churn_prediction": 1,
+  "tolerance": 1e-06
+}

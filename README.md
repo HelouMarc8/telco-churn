@@ -155,3 +155,86 @@ Apply fixes with `uv run ruff check --fix telco_churn tests` and `uv run ruff fo
 then review `git diff`. When a commit is blocked because a hook modified files, inspect the changes,
 `git add` them and commit again; do not use `--no-verify`. Hooks run locally and can be bypassed, so
 they do not replace CI checks.
+
+## Continuous integration and security checks (TP05)
+
+`.github/workflows/ci.yml` runs on every pull request to `main` and every push to `main`, on a
+GitHub-hosted Ubuntu runner, with read-only permissions and no secrets. It needs neither the Telco
+CSV nor MLflow.
+
+| Job | What it runs | Answers |
+|---|---|---|
+| `Secret scan (Gitleaks)` | Gitleaks 8.30.1 (checksum-verified) `gitleaks dir --redact --exit-code 1 .` on a clean checkout | Does a committed file look like a credential? (current snapshot only, not history) |
+| `Lint, format and tests` | `uv sync --locked`, `ruff check .`, `ruff format --check .`, `pytest -v` | Does the code still respect the TP04 contract? |
+| `Dependency audit (pip-audit)` | `uv run --locked pip-audit --desc` in the locked environment | Is an installed package version affected by a known advisory? |
+
+Run the same checks locally:
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked pytest -q
+uv run --locked pip-audit
+```
+
+`.github/dependabot.yml` asks for weekly version-update PRs for `uv` and `github-actions` (active
+once on `main`). Review each one by hand: release notes, diff, green CI, and for scikit-learn,
+pandas, numpy or joblib also re-check the served model (TP06). No auto-merge.
+
+## Serving the model (TP06)
+
+The service answers with registered model `telco-churn` **version 1** (run
+`973f0bca88fc43bc904e8842c698e118`). It loads a local copy of that pipeline at startup and never
+contacts MLflow.
+
+### Prerequisites
+
+- uv and the locked environment (`uv sync --locked`)
+- To (re)build the serving bundle: the MLflow server from TP03 with `mlflow.db` and `mlartifacts/`
+- To build the image: Docker (Linux containers)
+
+### 1. Build the serving bundle (not committed to Git)
+
+```bash
+uv run mlflow server --host 127.0.0.1 --port 5001 \
+  --backend-store-uri sqlite:///mlflow.db --artifacts-destination ./mlartifacts   # terminal 1
+uv run python -m telco_churn.export_serving                                        # terminal 2
+```
+
+Writes `artifacts/serving/pipeline.joblib`, `artifacts/serving/model_info.json` (version, run ID,
+threshold, file SHA-256, library versions) and `reports/tp06_reference.json` (reference probability
+for `examples/customer.json`). Use `--version N` for another numbered version. The MLflow server
+can be stopped afterwards.
+
+### 2. Run the API locally
+
+```bash
+uv run --locked uvicorn telco_churn.api:app --host 127.0.0.1 --port 8000
+```
+
+- `GET /health` → status, model name, version, source run ID
+- `POST /predict` with the six fields `tenure`, `MonthlyCharges`, `TotalCharges` (number or
+  `null`), `Contract`, `InternetService`, `PaymentMethod` → `churn_probability` (class 1),
+  `churn_prediction`, `threshold`, `model_version`. Missing or extra fields → HTTP 422.
+- Interactive docs: <http://127.0.0.1:8000/docs>
+
+Check health, prediction against the reference (tolerance 1e-6) and the missing-field 422:
+
+```bash
+uv run --locked python -m telco_churn.check_api --url http://127.0.0.1:8000
+```
+
+### 3. Build and run the container
+
+The bundle from step 1 must exist: it is copied into the image.
+
+```bash
+docker build -t telco-churn-api:v1 .
+docker run --rm --name telco-tp06 -p 127.0.0.1:8001:8000 telco-churn-api:v1
+uv run --locked python -m telco_churn.check_api --url http://127.0.0.1:8001
+```
+
+Image: `python:3.12.10-slim-bookworm` (same Python as training) and uv 0.13.9, both pinned by
+digest; runtime dependencies only; non-root user. Uvicorn listens on `0.0.0.0:8000` inside the
+container; the port is published only on the host's loopback (`127.0.0.1:8001`).

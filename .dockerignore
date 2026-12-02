@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!telco_churn/
+!telco_churn/**/*.py
+!artifacts/serving/pipeline.joblib
+!artifacts/serving/model_info.json
+**/__pycache__
