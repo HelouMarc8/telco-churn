@@ -22,7 +22,7 @@ customer leave?".
 | CI workflow `.github/workflows/ci.yml` | Done: green on PR #2 ([run](https://github.com/HelouMarc8/telco-churn/actions/runs/46893140988)) |
 | Regression demo | Done on PR #7: [red](https://github.com/HelouMarc8/telco-churn/actions/runs/46893684284), then [green](https://github.com/HelouMarc8/telco-churn/actions/runs/46893935592) |
 | `pip-audit` | Added, runs locally: 0 known vulnerabilities in 127 packages |
-| Gitleaks | Wired into CI with a pinned, checksum-verified release; **local demo to run yourself** (commands below) |
+| Gitleaks | Wired into CI with a pinned, checksum-verified release, green in CI; local synthetic demo done (detected, then clean) |
 | Dependabot | `.github/dependabot.yml` on `main` since PR #2, so active |
 | Frozen model for serving | Done: `models:/telco-churn/1` exported, reference probability recorded |
 | FastAPI service | Done, all checks pass locally with MLflow stopped |
@@ -193,9 +193,12 @@ before any virtual environment or generated file exists:
 **Scope.** `dir` scans the files in this snapshot only. It does **not** prove the Git history is
 clean (an old commit can still contain a key that was later deleted).
 
-**Local demonstration (to run yourself).** Downloading and executing the binary from my side was
-blocked by a permission check, so here are the exact commands. Everything happens outside the
-project, and the marker is invented, not a real credential:
+**Local demonstration (done together).** Marc downloaded the binary and checked its checksum
+(`gitleaks_8.30.1_darwin_arm64.tar.gz: OK`, `./gitleaks version` → `8.30.1`); the rule, the
+synthetic file, the scans and the clean-up were then run from the session. Everything happens outside
+the project, and the marker is invented, not a real credential. Why `darwin_arm64`: Gitleaks is a
+compiled program with one file per operating system and processor; this Mac is Apple Silicon
+(`arm64`), while CI downloads `linux_x64` of the **same version** so both use identical rules.
 
 ```bash
 # 1. install the pinned macOS release and verify the official checksum
@@ -230,7 +233,22 @@ cd "/Users/marchelou/Documents/ML Ops/TD1/telco-churn"
 ```
 
 Note for step 5: run locally, that scan also sees ignored files (`.venv/`, `mlflow.db`, `.env`…),
-so it can report things CI never sees. CI scans a clean checkout of committed files only.
+so it can report things CI never sees. CI scans a clean checkout of committed files only. To
+reproduce exactly what CI sees, the demo scanned an export of the committed files instead
+(`git archive HEAD | tar -x -C "$SNAP"`).
+
+**Results (2026-12-02, verbose output, secret redacted).**
+
+| Scan | Output | Exit code |
+|---|---|---|
+| 3. Synthetic marker present | `RuleID: tp05-demo-marker`, `File: …/notes.txt`, `Line: 1`, `Secret: REDACTED`, `leaks found: 1` | **1** (detected) |
+| 4. Marker removed, same folder | `no leaks found` | **0** |
+| 5. Committed snapshot of `tp05-regression` @ `767c43d` (59 files, ~4.1 MB), default rules | `no leaks found` | **0** |
+
+The temporary folder was deleted afterwards; nothing from the demo is in the repository. What this
+shows: our rule is really used (the finding names `tp05-demo-marker`), `--redact` keeps the value
+out of the output, `--exit-code 1` is what turns a CI job red, and removing the file makes the
+*snapshot* clean (which is exactly why it says nothing about history; see below).
 
 **Think — why is deleting an exposed key from the files not enough?** Once a key has been
 committed or pushed, assume it has been copied: it is still in earlier commits, in forks and

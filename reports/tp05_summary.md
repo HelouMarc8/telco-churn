@@ -61,8 +61,18 @@ Scope: the checked-out file snapshot only, not Git history.
 
 CI result: `Scan checked-out files for secrets` passed (no leaks) in runs 46893140988,
 46893684284 and 46893935592.
-Synthetic detection/cleanup demo (`TP05_DEMO_` rule kept outside the project): _to run locally;
-exact commands in `TP05_TP06_explained.md`, Step 4B_.
+Synthetic detection/cleanup demo (Gitleaks 8.30.1 `darwin_arm64`, checksum `OK`; rule
+`tp05-demo-marker` in `~/tp05-gitleaks/tp05-rule.toml`, extending the defaults, outside the
+project; synthetic file in a `mktemp -d` folder):
+
+| Scan | Result | Exit |
+|---|---|---|
+| Marker present | `RuleID: tp05-demo-marker`, `notes.txt` line 1, `Secret: REDACTED`, `leaks found: 1` | 1 |
+| Marker removed | `no leaks found` | 0 |
+| Committed snapshot (`git archive` of `767c43d`, 59 files), default rules | `no leaks found` | 0 |
+
+Temporary folder deleted; no fixture committed. Removing an exposed credential from the snapshot
+is not enough: it stays in earlier commits, clones and logs, so it must be revoked or rotated.
 
 ## Dependabot
 
@@ -84,4 +94,4 @@ version; merge manually, no auto-merge.
 | Unit tests | Pass, 38 (local and CI); failed on purpose in the regression run, then repaired |
 | pip-audit | Pass, no advisories (local and CI) |
 | Gitleaks CI scan | Pass, no leaks |
-| Gitleaks synthetic demo | To run locally (commands in `TP05_TP06_explained.md`, Step 4B) |
+| Gitleaks synthetic demo | Done: detected (exit 1), then clean after removal (exit 0) |
