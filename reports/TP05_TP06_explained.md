@@ -26,7 +26,7 @@ customer leave?".
 | Dependabot | `.github/dependabot.yml` on `main` since PR #2, so active |
 | Frozen model for serving | Done: `models:/telco-churn/1` exported, reference probability recorded |
 | FastAPI service | Done, all checks pass locally with MLflow stopped |
-| Docker image | `Dockerfile` and `.dockerignore` written; build steps simulated outside Docker and passing; **Docker isn't installed on this Mac, so the real `docker build`/`docker run` is still to do** |
+| Docker image | Built: `telco-churn-api:v1` (`sha256:8b515378…`); contents checked; **container run and `check_api` on port 8001 still to do** |
 
 ---
 
@@ -436,18 +436,34 @@ directly from `models:/telco-churn/1` for the same input (here, difference 0).
 `uv.lock`, `README.md` (flit needs it), `telco_churn/*.py` and the two serving files. So `.git/`,
 `.venv/`, `.env`, caches, `data/`, `mlflow.db` and `mlartifacts/` can never end up in the image.
 
-**Verified without Docker.** Docker isn't installed on this Mac, so I reproduced the image's steps
+**Verified without Docker first.** Docker wasn't installed at first, so I reproduced the image's steps
 in a scratch folder: copied only the files the Dockerfile copies, ran the same two `uv sync`
 commands (clean venv, no dev tools), started Uvicorn from it on port 8001 with the same
 `TELCO_SERVING_DIR`, and ran `check_api`: **7/7 PASS, difference 0**. This catches wrong paths, a
 missing file or a missing dependency; it doesn't replace building and running the real Linux image.
 
-**To do once Docker Desktop is installed:**
+**Real build (done).** After installing Docker Desktop, `docker` was "not found" in the terminal:
+the installer puts the command in `~/.docker/bin` and adds it to `PATH` in `~/.zprofile`, which is
+only read when a terminal starts. `source ~/.zprofile` (or a new terminal) fixed it. Then
+`docker build -t telco-churn-api:v1 .` completed in 3 min 14 s:
+
+| Check | Result |
+|---|---|
+| Image ID | `sha256:8b5153780db8876b5a36a5970ff5a18dc521769a288982dd77d938f7d7bf64a9` |
+| Platform / size | `linux/arm64`, 1.41 GB (mostly MLflow, a runtime dependency of the package) |
+| User | `appuser` (non-root) |
+| Model files | `pipeline.joblib`, `model_info.json` in `/app/artifacts/serving`, world-readable |
+| Versions | Python 3.12.10, scikit-learn 1.9.1, as in training |
+| Dev tools | absent (`import pytest` fails) |
+
+An image is a package, not a running program: `docker build` starts nothing. `docker run` creates a
+container from it, and the container runs the Dockerfile's `CMD` (Uvicorn). The local server from
+Step 2 used the Mac's `.venv` and `artifacts/`; only a run of the container proves that what we
+ship works on its own.
+
+**Still to do: the container run and checks:**
 
 ```bash
-uv run python -m telco_churn.export_serving   # only if artifacts/serving/ is missing (needs MLflow running)
-docker build -t telco-churn-api:v1 .
-docker image inspect telco-churn-api:v1 --format '{{.Id}}'
 docker run --rm --name telco-tp06 -p 127.0.0.1:8001:8000 telco-churn-api:v1    # terminal 1
 uv run --locked python -m telco_churn.check_api --url http://127.0.0.1:8001     # terminal 2
 ```
