@@ -17,21 +17,29 @@ Branch `TD5`. Detailed walkthrough: `reports/TP05_TP06_explained.md`.
 Local result of the same commands: Ruff clean, 24 files formatted, **38 passed, 8 deselected**
 (integration tests needing the real CSV are excluded by the `integration` marker).
 
-Successful Actions run: _link to add after pushing `TD5` and opening the PR_.
+Successful Actions run (event `pull_request`, PR #2 `TD5 → main`, commit `969efd8`, all three
+jobs green): https://github.com/HelouMarc8/telco-churn/actions/runs/46893140988
 
 ## Regression
 
-Change: in `build_pipeline`, `OneHotEncoder(handle_unknown="ignore")` →
-`OneHotEncoder(handle_unknown="error")`. Ruff still passes, but
-`tests/test_input_contract.py::test_missing_numeric_and_unseen_category_still_predict` fails with
-`ValueError: Found unknown categories ['Satellite'] in column 1 during transform`: a valid batch
-containing an unseen category is now rejected, breaking TP04 contract rule 5. Restoring `"ignore"`
-makes the suite pass again. Reproduced locally before TP06 (1 failed / 21 passed, then 22 passed); with the TP06 API tests the same change fails 2 tests (also `tests/test_api.py::test_unseen_category_is_accepted`), then 38 pass.
+Dedicated branch `tp05-regression`, PR #7 (https://github.com/HelouMarc8/telco-churn/pull/7).
 
-| Run | Link |
-|---|---|
-| Failed (regression) | _to add_ |
-| Repaired | _to add_ |
+Change (commit `943e366`): in `build_pipeline`, `OneHotEncoder(handle_unknown="ignore")` →
+`OneHotEncoder(handle_unknown="error")`. The code is valid and formatted, so pre-commit, `Ruff lint`
+and `Ruff format check` stay green; only the `Pytest` step fails, with 2 failed / 36 passed:
+`tests/test_input_contract.py::test_missing_numeric_and_unseen_category_still_predict` and
+`tests/test_api.py::test_unseen_category_is_accepted`, both raising
+`ValueError: Found unknown categories ['Satellite'] in column 1 during transform`.
+
+Cause: the encoder now rejects categories not seen during training instead of encoding them as
+zeros, so a valid customer with a new `InternetService` value gets an error instead of a
+prediction, breaking TP04 contract rule 5. Fix (commit `044f458`): restore
+`handle_unknown="ignore"`; the same check passes again (38 passed). The branch is left fixed.
+
+| Run | Commit | Result | Link |
+|---|---|---|---|
+| Regression | `943e366` | ❌ `Lint, format and tests` → `Pytest` failed (Gitleaks and pip-audit ✅) | https://github.com/HelouMarc8/telco-churn/actions/runs/46893684284 |
+| Repaired | `044f458` | ✅ all jobs | https://github.com/HelouMarc8/telco-churn/actions/runs/46893935592 |
 
 ## Dependency audit
 
@@ -51,14 +59,16 @@ Gitleaks **8.30.1** CLI, official `linux_x64` release, SHA-256
 default rules, separate job on a clean checkout before any environment is created.
 Scope: the checked-out file snapshot only, not Git history.
 
-CI result: _to add after the first run_.
+CI result: `Scan checked-out files for secrets` passed (no leaks) in runs 46893140988,
+46893684284 and 46893935592.
 Synthetic detection/cleanup demo (`TP05_DEMO_` rule kept outside the project): _to run locally;
 exact commands in `TP05_TP06_explained.md`, Step 4B_.
 
 ## Dependabot
 
 `.github/dependabot.yml`: weekly version updates for `uv` (directory `/`, `pyproject.toml` +
-`uv.lock`) and `github-actions` (directory `/`). Active once merged into `main`.
+`uv.lock`) and `github-actions` (directory `/`). On `main` since PR #2 was merged, so version
+updates are now active.
 
 Review procedure for an update PR: read the release notes; check that the diff only touches the
 expected package lines; require green CI (Ruff, tests, pip-audit, Gitleaks); for packages that
@@ -70,8 +80,8 @@ version; merge manually, no auto-merge.
 
 | Check | Status |
 |---|---|
-| Ruff lint / format | Pass (local) |
-| Unit tests | Pass, 38 (local) |
-| pip-audit | Pass, no advisories (local) |
-| Gitleaks | Configured; first CI run pending |
-| GitHub runs and links | Pending push |
+| Ruff lint / format | Pass (local and CI) |
+| Unit tests | Pass, 38 (local and CI); failed on purpose in the regression run, then repaired |
+| pip-audit | Pass, no advisories (local and CI) |
+| Gitleaks CI scan | Pass, no leaks |
+| Gitleaks synthetic demo | To run locally (commands in `TP05_TP06_explained.md`, Step 4B) |

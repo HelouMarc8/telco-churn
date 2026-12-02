@@ -19,11 +19,11 @@ customer leave?".
 | Item | Status |
 |---|---|
 | TP04 checks locally (Ruff, format, tests) | Done, all green |
-| CI workflow `.github/workflows/ci.yml` | Written and validated locally; **needs a push to run on GitHub** |
-| Regression demo | Proven locally (one test fails, then passes); **the PR runs still need a push** |
+| CI workflow `.github/workflows/ci.yml` | Done: green on PR #2 ([run](https://github.com/HelouMarc8/telco-churn/actions/runs/46893140988)) |
+| Regression demo | Done on PR #7: [red](https://github.com/HelouMarc8/telco-churn/actions/runs/46893684284), then [green](https://github.com/HelouMarc8/telco-churn/actions/runs/46893935592) |
 | `pip-audit` | Added, runs locally: 0 known vulnerabilities in 127 packages |
 | Gitleaks | Wired into CI with a pinned, checksum-verified release; **local demo to run yourself** (commands below) |
-| Dependabot | `.github/dependabot.yml` written |
+| Dependabot | `.github/dependabot.yml` on `main` since PR #2, so active |
 | Frozen model for serving | Done: `models:/telco-churn/1` exported, reference probability recorded |
 | FastAPI service | Done, all checks pass locally with MLflow stopped |
 | Docker image | `Dockerfile` and `.dockerignore` written; build steps simulated outside Docker and passing; **Docker isn't installed on this Mac, so the real `docker build`/`docker run` is still to do** |
@@ -119,10 +119,34 @@ E   ValueError: Found unknown categories ['Satellite'] in column 1 during transf
 After reverting the line: `22 passed`. Ruff stayed green the whole time, which shows *why* we need
 tests on top of linting: style checkers can't see broken behaviour.
 
-**Still to do on GitHub** (needs a push, so it waits for your go-ahead):
-1. Push `TD5` and open a PR to `main` → green run (link 1).
-2. Push a commit with the regression above → `Pytest` step red, traceback in the log (link 2).
-3. Push the fix → green again (link 3). Leave the branch fixed.
+**On GitHub (done together, step by step).**
+
+1. **Baseline.** Committed all TP05/TP06 work on `TD5` (`969efd8`), pushed, opened PR #2
+   `TD5 → main`. All three jobs green:
+   [run 46893140988](https://github.com/HelouMarc8/telco-churn/actions/runs/46893140988).
+   A push to `TD5` alone started nothing; the PR did, because the workflow listens to
+   `pull_request` to `main`. PR #2 was then merged, which also activated Dependabot on `main`.
+2. **Dedicated branch.** Since `TD5` was merged, created `tp05-regression` from the new `main`.
+3. **Break.** Committed only the one-line regression (`943e366`) and pushed; opened PR #7. The
+   pre-commit hook passed (Ruff can't see this bug). Result:
+   [run 46893684284](https://github.com/HelouMarc8/telco-churn/actions/runs/46893684284) ❌.
+   Gitleaks ✅, pip-audit ✅; in `Lint, format and tests`: checkout, uv, sync, `Ruff lint`,
+   `Ruff format check` ✅, then **`Pytest` ❌** with:
+
+   ```
+   FAILED tests/test_api.py::test_unseen_category_is_accepted - ValueError: Found unknown categories ['Satellite'] ...
+   FAILED tests/test_input_contract.py::test_missing_numeric_and_unseen_category_still_predict
+   E   ValueError: Found unknown categories ['Satellite'] in column 1 during transform
+   2 failed, 36 passed
+   ```
+
+   Reading the traceback: both tests send `InternetService = "Satellite"`; the call goes from our
+   `predict` into scikit-learn's `OneHotEncoder.transform`, which with `handle_unknown="error"`
+   refuses the unknown value. In production, one new internet offer would make the API return
+   errors for those customers.
+4. **Repair.** Restored `"ignore"` (`044f458`), ran the tests locally (38 passed), pushed to the
+   same PR. Result: [run 46893935592](https://github.com/HelouMarc8/telco-churn/actions/runs/46893935592)
+   ✅, the same `Pytest` step passing. Branch left in its fixed state.
 
 Why not `assert False` or broken YAML? Those prove only that CI can fail, not that our tests
 protect the model's contract. Also: a red check is *visible* on the PR but doesn't *block* the
@@ -239,7 +263,7 @@ default branch (`main`), so after merging `TD5`.
 
 ## Step 6 — Evidence
 
-Written to `reports/tp05_summary.md`. The run links are placeholders until the branch is pushed.
+Written to `reports/tp05_summary.md`, with the three run links above.
 
 ---
 
