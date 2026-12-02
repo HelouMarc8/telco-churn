@@ -19,14 +19,14 @@ customer leave?".
 | Item | Status |
 |---|---|
 | TP04 checks locally (Ruff, format, tests) | Done, all green |
-| CI workflow `.github/workflows/ci.yml` | Written and validated locally; **needs a push to run on GitHub** |
-| Regression demo | Proven locally (one test fails, then passes); **the PR runs still need a push** |
+| CI workflow `.github/workflows/ci.yml` | Done: green on PR #2 ([run](https://github.com/HelouMarc8/telco-churn/actions/runs/46893140988)) |
+| Regression demo | Done on PR #7: [red](https://github.com/HelouMarc8/telco-churn/actions/runs/46893684284), then [green](https://github.com/HelouMarc8/telco-churn/actions/runs/46893935592) |
 | `pip-audit` | Added, runs locally: 0 known vulnerabilities in 127 packages |
-| Gitleaks | Wired into CI with a pinned, checksum-verified release; **local demo to run yourself** (commands below) |
-| Dependabot | `.github/dependabot.yml` written |
+| Gitleaks | Wired into CI with a pinned, checksum-verified release, green in CI; local synthetic demo done (detected, then clean) |
+| Dependabot | `.github/dependabot.yml` on `main` since PR #2, so active |
 | Frozen model for serving | Done: `models:/telco-churn/1` exported, reference probability recorded |
 | FastAPI service | Done, all checks pass locally with MLflow stopped |
-| Docker image | `Dockerfile` and `.dockerignore` written; build steps simulated outside Docker and passing; **Docker isn't installed on this Mac, so the real `docker build`/`docker run` is still to do** |
+| Docker image | Built: `telco-churn-api:v1` (`sha256:8b515378…`); contents checked; **container run and `check_api` on port 8001 still to do** |
 
 ---
 
@@ -119,10 +119,34 @@ E   ValueError: Found unknown categories ['Satellite'] in column 1 during transf
 After reverting the line: `22 passed`. Ruff stayed green the whole time, which shows *why* we need
 tests on top of linting: style checkers can't see broken behaviour.
 
-**Still to do on GitHub** (needs a push, so it waits for your go-ahead):
-1. Push `TD5` and open a PR to `main` → green run (link 1).
-2. Push a commit with the regression above → `Pytest` step red, traceback in the log (link 2).
-3. Push the fix → green again (link 3). Leave the branch fixed.
+**On GitHub (done together, step by step).**
+
+1. **Baseline.** Committed all TP05/TP06 work on `TD5` (`969efd8`), pushed, opened PR #2
+   `TD5 → main`. All three jobs green:
+   [run 46893140988](https://github.com/HelouMarc8/telco-churn/actions/runs/46893140988).
+   A push to `TD5` alone started nothing; the PR did, because the workflow listens to
+   `pull_request` to `main`. PR #2 was then merged, which also activated Dependabot on `main`.
+2. **Dedicated branch.** Since `TD5` was merged, created `tp05-regression` from the new `main`.
+3. **Break.** Committed only the one-line regression (`943e366`) and pushed; opened PR #7. The
+   pre-commit hook passed (Ruff can't see this bug). Result:
+   [run 46893684284](https://github.com/HelouMarc8/telco-churn/actions/runs/46893684284) ❌.
+   Gitleaks ✅, pip-audit ✅; in `Lint, format and tests`: checkout, uv, sync, `Ruff lint`,
+   `Ruff format check` ✅, then **`Pytest` ❌** with:
+
+   ```
+   FAILED tests/test_api.py::test_unseen_category_is_accepted - ValueError: Found unknown categories ['Satellite'] ...
+   FAILED tests/test_input_contract.py::test_missing_numeric_and_unseen_category_still_predict
+   E   ValueError: Found unknown categories ['Satellite'] in column 1 during transform
+   2 failed, 36 passed
+   ```
+
+   Reading the traceback: both tests send `InternetService = "Satellite"`; the call goes from our
+   `predict` into scikit-learn's `OneHotEncoder.transform`, which with `handle_unknown="error"`
+   refuses the unknown value. In production, one new internet offer would make the API return
+   errors for those customers.
+4. **Repair.** Restored `"ignore"` (`044f458`), ran the tests locally (38 passed), pushed to the
+   same PR. Result: [run 46893935592](https://github.com/HelouMarc8/telco-churn/actions/runs/46893935592)
+   ✅, the same `Pytest` step passing. Branch left in its fixed state.
 
 Why not `assert False` or broken YAML? Those prove only that CI can fail, not that our tests
 protect the model's contract. Also: a red check is *visible* on the PR but doesn't *block* the
@@ -169,9 +193,12 @@ before any virtual environment or generated file exists:
 **Scope.** `dir` scans the files in this snapshot only. It does **not** prove the Git history is
 clean (an old commit can still contain a key that was later deleted).
 
-**Local demonstration (to run yourself).** Downloading and executing the binary from my side was
-blocked by a permission check, so here are the exact commands. Everything happens outside the
-project, and the marker is invented, not a real credential:
+**Local demonstration (done together).** Marc downloaded the binary and checked its checksum
+(`gitleaks_8.30.1_darwin_arm64.tar.gz: OK`, `./gitleaks version` → `8.30.1`); the rule, the
+synthetic file, the scans and the clean-up were then run from the session. Everything happens outside
+the project, and the marker is invented, not a real credential. Why `darwin_arm64`: Gitleaks is a
+compiled program with one file per operating system and processor; this Mac is Apple Silicon
+(`arm64`), while CI downloads `linux_x64` of the **same version** so both use identical rules.
 
 ```bash
 # 1. install the pinned macOS release and verify the official checksum
@@ -206,7 +233,22 @@ cd "/Users/marchelou/Documents/ML Ops/TD1/telco-churn"
 ```
 
 Note for step 5: run locally, that scan also sees ignored files (`.venv/`, `mlflow.db`, `.env`…),
-so it can report things CI never sees. CI scans a clean checkout of committed files only.
+so it can report things CI never sees. CI scans a clean checkout of committed files only. To
+reproduce exactly what CI sees, the demo scanned an export of the committed files instead
+(`git archive HEAD | tar -x -C "$SNAP"`).
+
+**Results (2026-12-02, verbose output, secret redacted).**
+
+| Scan | Output | Exit code |
+|---|---|---|
+| 3. Synthetic marker present | `RuleID: tp05-demo-marker`, `File: …/notes.txt`, `Line: 1`, `Secret: REDACTED`, `leaks found: 1` | **1** (detected) |
+| 4. Marker removed, same folder | `no leaks found` | **0** |
+| 5. Committed snapshot of `tp05-regression` @ `767c43d` (59 files, ~4.1 MB), default rules | `no leaks found` | **0** |
+
+The temporary folder was deleted afterwards; nothing from the demo is in the repository. What this
+shows: our rule is really used (the finding names `tp05-demo-marker`), `--redact` keeps the value
+out of the output, `--exit-code 1` is what turns a CI job red, and removing the file makes the
+*snapshot* clean (which is exactly why it says nothing about history; see below).
 
 **Think — why is deleting an exposed key from the files not enough?** Once a key has been
 committed or pushed, assume it has been copied: it is still in earlier commits, in forks and
@@ -239,7 +281,7 @@ default branch (`main`), so after merging `TD5`.
 
 ## Step 6 — Evidence
 
-Written to `reports/tp05_summary.md`. The run links are placeholders until the branch is pushed.
+Written to `reports/tp05_summary.md`, with the three run links above.
 
 ---
 
@@ -394,18 +436,34 @@ directly from `models:/telco-churn/1` for the same input (here, difference 0).
 `uv.lock`, `README.md` (flit needs it), `telco_churn/*.py` and the two serving files. So `.git/`,
 `.venv/`, `.env`, caches, `data/`, `mlflow.db` and `mlartifacts/` can never end up in the image.
 
-**Verified without Docker.** Docker isn't installed on this Mac, so I reproduced the image's steps
+**Verified without Docker first.** Docker wasn't installed at first, so I reproduced the image's steps
 in a scratch folder: copied only the files the Dockerfile copies, ran the same two `uv sync`
 commands (clean venv, no dev tools), started Uvicorn from it on port 8001 with the same
 `TELCO_SERVING_DIR`, and ran `check_api`: **7/7 PASS, difference 0**. This catches wrong paths, a
 missing file or a missing dependency; it doesn't replace building and running the real Linux image.
 
-**To do once Docker Desktop is installed:**
+**Real build (done).** After installing Docker Desktop, `docker` was "not found" in the terminal:
+the installer puts the command in `~/.docker/bin` and adds it to `PATH` in `~/.zprofile`, which is
+only read when a terminal starts. `source ~/.zprofile` (or a new terminal) fixed it. Then
+`docker build -t telco-churn-api:v1 .` completed in 3 min 14 s:
+
+| Check | Result |
+|---|---|
+| Image ID | `sha256:8b5153780db8876b5a36a5970ff5a18dc521769a288982dd77d938f7d7bf64a9` |
+| Platform / size | `linux/arm64`, 1.41 GB (mostly MLflow, a runtime dependency of the package) |
+| User | `appuser` (non-root) |
+| Model files | `pipeline.joblib`, `model_info.json` in `/app/artifacts/serving`, world-readable |
+| Versions | Python 3.12.10, scikit-learn 1.9.1, as in training |
+| Dev tools | absent (`import pytest` fails) |
+
+An image is a package, not a running program: `docker build` starts nothing. `docker run` creates a
+container from it, and the container runs the Dockerfile's `CMD` (Uvicorn). The local server from
+Step 2 used the Mac's `.venv` and `artifacts/`; only a run of the container proves that what we
+ship works on its own.
+
+**Still to do: the container run and checks:**
 
 ```bash
-uv run python -m telco_churn.export_serving   # only if artifacts/serving/ is missing (needs MLflow running)
-docker build -t telco-churn-api:v1 .
-docker image inspect telco-churn-api:v1 --format '{{.Id}}'
 docker run --rm --name telco-tp06 -p 127.0.0.1:8001:8000 telco-churn-api:v1    # terminal 1
 uv run --locked python -m telco_churn.check_api --url http://127.0.0.1:8001     # terminal 2
 ```

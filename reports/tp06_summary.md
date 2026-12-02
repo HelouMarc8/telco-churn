@@ -33,7 +33,7 @@ the manifest; no MLflow access, no fitting.
 | Direct Pipeline (`reports/tp06_reference.json`) | 0.6526876524799367 | 1 | — |
 | Local API, MLflow stopped (`127.0.0.1:8000`) | 0.6526876524799367 | 1 | 0 |
 | Image build steps reproduced without Docker (`127.0.0.1:8001`) | 0.6526876524799367 | 1 | 0 |
-| Container `telco-churn-api:v1` (`127.0.0.1:8001`) | _to add_ | _to add_ | _to add_ |
+| Container `telco-churn-api:v1` (`127.0.0.1:8001`) | not run yet | not run yet | not run yet |
 
 Check command for every row: `uv run --locked python -m telco_churn.check_api --url <URL>`.
 
@@ -47,11 +47,20 @@ Check command for every row: `uv run --locked python -m telco_churn.check_api --
 | Install | `uv sync --locked --no-dev --no-editable`; runs as non-root `appuser` |
 | Build | `docker build -t telco-churn-api:v1 .` |
 | Run | `docker run --rm --name telco-tp06 -p 127.0.0.1:8001:8000 telco-churn-api:v1` |
-| Image ID | _to add (`docker image inspect telco-churn-api:v1 --format '{{.Id}}'`)_ |
+| Image tag / ID | `telco-churn-api:v1` / `sha256:8b5153780db8876b5a36a5970ff5a18dc521769a288982dd77d938f7d7bf64a9` |
+| Built with | Docker Desktop, engine 29.10.1, `linux/arm64`; build time 3 min 14 s; size 1.41 GB |
 
-Docker was not installed on the development Mac at the time of writing, so the real build/run is
-pending. The image's install and run steps were reproduced outside Docker (same files, same
-`uv sync` commands, same `TELCO_SERVING_DIR`) and passed all checks.
+Image contents checked with `docker image inspect` and a one-off `docker run --entrypoint sh`:
+runs as `appuser`; `CMD` starts Uvicorn on `0.0.0.0:8000`; `TELCO_SERVING_DIR=/app/artifacts/serving`;
+`pipeline.joblib` and `model_info.json` present and world-readable in that folder; Python 3.12.10
+and scikit-learn 1.9.1, matching training; no dev tools (`import pytest` fails).
+
+**Pending:** the API checks against the running container (`docker run … telco-churn-api:v1`, then
+`check_api --url http://127.0.0.1:8001`) have not been run yet, so the "Container" row above is
+empty. The image's install and run steps were reproduced outside Docker (same files, same `uv sync`
+commands, same `TELCO_SERVING_DIR`) and passed all checks; that does not replace the container run.
+The image is 1.41 GB mainly because `mlflow` is a runtime dependency of the package; moving it to a
+separate dependency group would shrink the serving image.
 
 ## Handover
 
