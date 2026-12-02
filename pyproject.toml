@@ -16,6 +16,7 @@ classifiers = [
 
 ]
 dependencies = [
+    "fastapi>=0.165.0",
     "joblib>=1.6.0",
     "matplotlib>=3.11.2",
     "mlflow>=3,<4",
@@ -23,6 +24,7 @@ dependencies = [
     "pip",
     "python-dotenv",
     "scikit-learn>=1.9.1",
+    "uvicorn>=0.54.0",
 ]
 requires-python = "~=3.12.0"
 
@@ -41,6 +43,8 @@ force-sort-within-sections = true
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.17.0",
+    "pip-audit>=2.10.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",

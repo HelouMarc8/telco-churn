@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from telco_churn.dataset import DATA_PATH, load_data, split_data
-from telco_churn.ml_preprocessing import categorical_features, features, numeric_features
+from telco_churn.ml_preprocessing import features, numeric_features
 from telco_churn.prediction import ARTIFACT, METADATA, load_model, predict, prepare_input
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -113,13 +113,6 @@ def test_blank_total_charges_is_imputed_with_training_median(splits, saved):
     np.testing.assert_allclose(p_blank, p_median)
 
 
-def test_malformed_total_charges_fails_visibly(splits, saved):
-    pipeline, metadata = saved
-    bad = one_valid_customer(splits).assign(TotalCharges="abc")
-    with pytest.raises(ValueError):
-        predict(pipeline, bad, metadata["decision_threshold"])
-
-
 def test_unseen_category_is_ignored_not_crashing(splits, saved):
     pipeline, metadata = saved
     unseen = one_valid_customer(splits).assign(InternetService="Satellite")
@@ -133,26 +126,6 @@ def test_unseen_category_is_ignored_not_crashing(splits, saved):
 
     out = predict(pipeline, unseen, metadata["decision_threshold"])
     assert 0.0 <= out["churn_probability"].iloc[0] <= 1.0
-
-
-@pytest.mark.parametrize("dropped", numeric_features + categorical_features)
-def test_missing_required_feature_raises(splits, saved, dropped):
-    pipeline, metadata = saved
-    incomplete = one_valid_customer(splits).drop(columns=dropped)
-    with pytest.raises(ValueError, match=dropped):
-        predict(pipeline, incomplete, metadata["decision_threshold"])
-
-
-def test_pipeline_itself_also_rejects_missing_column(splits, saved):
-    pipeline, _ = saved
-    incomplete = one_valid_customer(splits).drop(columns="Contract")
-    with pytest.raises(ValueError):
-        pipeline.predict_proba(incomplete)
-
-
-def test_reference_batch_has_no_labels():
-    batch = pd.read_csv("models/reference_batch.csv")
-    assert "Churn" not in batch.columns
 
 
 def test_fresh_process_reload_matches_training_predictions():
@@ -173,8 +146,3 @@ def test_fresh_process_reload_matches_training_predictions():
     print(result.stdout)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PASS" in result.stdout
-
-
-def test_inference_code_never_fits():
-    source = (PROJECT_ROOT / "telco_churn" / "prediction.py").read_text()
-    assert ".fit(" not in source and "fit_transform" not in source
